@@ -1,0 +1,64 @@
+services:
+  gateway: 
+      image: nginx:latest 
+      ports: 
+        - "80:80"  # Mapea el puerto 80 del host al puerto 80 del contenedor 
+      volumes: 
+        - ./microservicios/nginx/nginx.conf:/etc/nginx/nginx.conf:ro # Config 
+      depends_on: 
+        - info_conciertos
+        - frontend
+      networks: 
+        - mi_public_net
+  frontend:
+    build: ./microservicios/frontend
+    environment:
+      API_URL: http://info_conciertos:8080
+    depends_on:
+      - info_conciertos
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/panel/_stcore/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - mi_public_net
+  info_conciertos: 
+    build: 
+      context: microservicios/infoconciertos  # Directorio Dockerfile 
+      dockerfile: Dockerfile  # Nombre del Dockerfile 
+    ports: 
+      - "8080:8080" 
+    env_file: 
+      - microservicios/infoconciertos/ms.env 
+    depends_on: 
+      db: 
+        condition: service_healthy  # Esperamos a BD operativa 
+    networks: 
+      - mi_public_net 
+      - mi_private_net
+  db: 
+    image: postgres:16
+    expose: 
+      - "5432" 
+    env_file: 
+      - microservicios/db/midb.env
+    healthcheck: 
+      test: ["CMD-SHELL", "psql -U $${POSTGRES_USER}  -d $${POSTGRES_DB} -c 'SELECT 1' || exit 1"] 
+      interval: 5s 
+      timeout: 5s 
+      retries: 3 
+    volumes: # montamos el volumen en el contenedor 
+      - db_data:/var/lib/postgresql/data # ruta de datos
+    networks: 
+      - mi_private_net 
+
+volumes: # definimos los volÃºmenes 
+  db_data: 
+    driver: local # por defecto se utiliza el controlador local host
+
+networks: 
+  mi_private_net: 
+    internal: true  # Esta red no tiene acceso hacia afuera 
+  mi_public_net: 
+    driver: bridge 
